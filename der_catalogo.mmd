@@ -1,68 +1,83 @@
-erDiagram
-    DOMAIN           ||--o{ SUBDOMAIN        : "tiene"
-    SUBDOMAIN        ||--o{ COLLECTION       : "tiene"
-    USAGE_CONTEXT    ||--o{ COLLECTION       : "contexto (coleccion)"
-    USAGE_CONDITION  ||--o{ COLLECTION       : "condicion de uso"
-    USAGE_CONTEXT    ||--o{ ACCESS_REQUEST   : "contexto (solicitud)"
-    COLLECTION       ||--o{ COLLECTION_TABLE : "agrupa"
-    DATA_TABLE       ||--o{ COLLECTION_TABLE : "pertenece a"
-    DATA_TABLE       ||--o{ DATA_FIELD       : "tiene"
-    SOURCE_SYSTEM    ||--o{ DATA_TABLE       : "origen de"
-    COLLECTION       ||--o{ COLLECTION_OWNER : "es poseida por"
-    COLLECTION       ||--o{ ACCESS_REQUEST   : "se solicita"
+﻿erDiagram
+    DOMAIN                 ||--o{ SUBDOMAIN        : "tiene"
+    SUBDOMAIN              ||--o{ COLLECTION       : "tiene"
+    USAGE_CONTEXT          ||--o{ COLLECTION       : "contexto (coleccion)"
+    USAGE_CONDITION        ||--o{ COLLECTION       : "condicion de uso"
+    USAGE_CONTEXT          ||--o{ ACCESS_REQUEST   : "contexto (solicitud)"
+    COLLECTION             ||--o{ COLLECTION_TABLE : "agrupa"
+    DATA_TABLE             ||--o{ COLLECTION_TABLE : "pertenece a"
+    DATA_TABLE             ||--o{ DATA_FIELD       : "tiene"
+    SOURCE_SYSTEM          ||--o{ DATA_TABLE       : "origen de"
+    COLLECTION             ||--o{ COLLECTION_OWNER : "es poseida por"
+    COLLECTION             ||--o{ ACCESS_REQUEST   : "se solicita"
+    ACCESS_REQUEST_STATUS  ||--o{ ACCESS_REQUEST   : "estado de"
 
     DOMAIN {
         bigint domain_id PK
         string name UK
-        string status
+        boolean is_active
         string description
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     SUBDOMAIN {
         bigint subdomain_id PK
         bigint domain_id FK
         string name "UK(domain_id,name)"
-        string status
+        boolean is_active
         string description
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     COLLECTION {
         bigint collection_id PK
         bigint subdomain_id FK
-        string code "UK global (DCL-33)"
+        string code "UK global"
         string name
         bigint usage_condition_id FK
         bigint usage_context_id FK
-        string status "active/inactive"
+        boolean is_active
         boolean is_published "publicada/no"
         string description
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     USAGE_CONTEXT {
         bigint usage_context_id PK
         string name UK
-        string status
+        string description
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
     }
     USAGE_CONDITION {
         bigint usage_condition_id PK
-        string type UK
+        string name UK
         string description
-        string status
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
     }
     SOURCE_SYSTEM {
         bigint source_system_id PK
         string name UK "SAP/Salesforce/..."
         string description
-        string status
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
     }
     DATA_TABLE {
         bigint data_table_id PK
         string table_name UK "catalog.schema.table"
         string business_name
         bigint source_system_id FK
-        string status
         string description
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     DATA_FIELD {
         bigint data_field_id PK
@@ -72,16 +87,32 @@ erDiagram
         string description
         int ordinal_position
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     COLLECTION_TABLE {
         bigint collection_id PK_FK
         bigint data_table_id PK_FK
         string updated_by "email - SCIM"
+        timestamptz created_at
+        timestamptz updated_at
     }
     COLLECTION_OWNER {
         bigint collection_id PK_FK
         string owner_entra_id PK "snapshot"
         string owner_email "snapshot"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    ACCESS_REQUEST_STATUS {
+        bigint access_request_status_id PK
+        string code UK "identificador estable"
+        string name UK "etiqueta visible"
+        boolean is_closed "estado terminal"
+        string stage "OWNER/FULFILLER/NULL si cerrado"
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
     }
     ACCESS_REQUEST {
         bigint access_request_id PK
@@ -93,15 +124,17 @@ erDiagram
         string comment
         boolean is_service_account
         string service_account_name
-        string status "pendiente/aprobado/rechazado/cancelado/cumplimentado"
+        bigint access_request_status_id FK
         string approver_entra_id "snapshot"
         string approver_email "snapshot"
         string approver_comment
-        timestamp decided_at
+        timestamptz approved_at
         string fulfiller_entra_id "snapshot"
         string fulfiller_email "snapshot"
         string fulfiller_comment
-        timestamp fulfilled_at
+        timestamptz fulfilled_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     AUDIT_LOG {
         bigint audit_log_id PK
@@ -110,7 +143,7 @@ erDiagram
         string action "INSERT/UPDATE/DELETE"
         string changed_by_entra_id "snapshot"
         string changed_by_email "snapshot"
-        timestamp changed_at
+        timestamptz changed_at
         json old_values
         json new_values
     }
