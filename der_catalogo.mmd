@@ -104,6 +104,14 @@
         timestamptz created_at
         timestamptz updated_at
     }
+    OWNER {
+        bigint owner_id PK
+        string owner_entra_id UK "Object ID de Entra"
+        string owner_email UK "correo en minuscula"
+        string display_name
+        timestamptz created_at
+        timestamptz updated_at
+    }
     ACCESS_REQUEST_STATUS {
         bigint access_request_status_id PK
         string code UK "identificador estable"
