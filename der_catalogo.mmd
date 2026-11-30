@@ -1,157 +1,204 @@
-﻿erDiagram
-    DOMAIN                 ||--o{ SUBDOMAIN        : "tiene"
-    SUBDOMAIN              ||--o{ COLLECTION       : "tiene"
-    USAGE_CONTEXT          ||--o{ COLLECTION       : "contexto (coleccion)"
-    USAGE_CONDITION        ||--o{ COLLECTION       : "condicion de uso"
-    USAGE_CONTEXT          ||--o{ ACCESS_REQUEST   : "contexto (solicitud)"
-    COLLECTION             ||--o{ COLLECTION_TABLE : "agrupa"
-    DATA_TABLE             ||--o{ COLLECTION_TABLE : "pertenece a"
-    DATA_TABLE             ||--o{ DATA_FIELD       : "tiene"
-    SOURCE_SYSTEM          ||--o{ DATA_TABLE       : "origen de"
-    COLLECTION             ||--o{ COLLECTION_OWNER : "es poseida por"
-    COLLECTION             ||--o{ ACCESS_REQUEST   : "se solicita"
-    ACCESS_REQUEST_STATUS  ||--o{ ACCESS_REQUEST   : "estado de"
-
+---
+title: DER Data Hub - Lakebase (Postgres 17) - esquema app_data_hub - 17 tablas
+---
+erDiagram
+    DOMAIN                 ||--o{ SUBDOMAIN              : "tiene (ON DELETE RESTRICT)"
+    SUBDOMAIN              ||--o{ COLLECTION             : "tiene (ON DELETE RESTRICT)"
+    USAGE_CONDITION        ||--o{ COLLECTION             : "condición de uso"
+    USAGE_CONTEXT          ||--o{ COLLECTION             : "contexto (colección)"
+    USAGE_CONTEXT          ||--o{ ACCESS_REQUEST         : "contexto (solicitud)"
+    SOURCE_SYSTEM          ||--o{ DATA_TABLE             : "origen de"
+    DATA_TABLE             ||--o{ DATA_FIELD             : "tiene"
+    COLLECTION             ||--o{ COLLECTION_TABLE       : "agrupa (ON DELETE RESTRICT)"
+    DATA_TABLE             ||--o{ COLLECTION_TABLE       : "pertenece a"
+    COLLECTION             ||--o{ COLLECTION_OWNER       : "es poseída por"
+    COLLECTION             ||--o{ ACCESS_REQUEST         : "se solicita"
+    ACCESS_REQUEST_STATUS  ||--o{ ACCESS_REQUEST         : "estado de"
+    APP_GROUP              ||--o{ APP_GROUP_PERMISSION   : "otorga (ON DELETE CASCADE)"
+    OWNER                  |o..o{ COLLECTION_OWNER       : "owner_entra_id (lógica, sin FK)"
+    APP_USER               |o..o{ COLLECTION_OWNER       : "entra_id = owner_entra_id (lógica, sin FK)"
+    APP_USER               |o..o{ ACCESS_REQUEST         : "requester / approver / fulfiller (lógica, sin FK)"
+    APP_USER               |o..o{ AUDIT_LOG              : "changed_by_entra_id (lógica, sin FK)"
     DOMAIN {
-        bigint domain_id PK
-        string name UK
-        boolean is_active
-        string description
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
+        bigint domain_id PK "IDENTITY"
+        text name UK "NOT NULL"
+        boolean is_active "NOT NULL, def true"
+        text description
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     SUBDOMAIN {
-        bigint subdomain_id PK
-        bigint domain_id FK
-        string name "UK(domain_id,name)"
-        boolean is_active
-        string description
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
+        bigint subdomain_id PK "IDENTITY"
+        bigint domain_id FK "NOT NULL, ON DELETE RESTRICT"
+        text name "NOT NULL"
+        boolean is_active "NOT NULL, def true"
+        text description
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     COLLECTION {
-        bigint collection_id PK
-        bigint subdomain_id FK
-        string code "UK global"
-        string name
+        bigint collection_id PK "IDENTITY"
+        bigint subdomain_id FK "NOT NULL, ON DELETE RESTRICT"
+        text code UK "NOT NULL, ej. DCL-33"
+        text name "NOT NULL"
         bigint usage_condition_id FK
         bigint usage_context_id FK
-        boolean is_active
-        boolean is_published "publicada/no"
-        string description
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
+        boolean is_active "NOT NULL, def true"
+        boolean is_published "NOT NULL, def false"
+        text description
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     USAGE_CONTEXT {
-        bigint usage_context_id PK
-        string name UK
-        string description
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+        bigint usage_context_id PK "IDENTITY"
+        text name UK "NOT NULL"
+        text description
+        boolean is_active "NOT NULL, def true"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     USAGE_CONDITION {
-        bigint usage_condition_id PK
-        string name UK
-        string description
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+        bigint usage_condition_id PK "IDENTITY"
+        text name UK "NOT NULL"
+        text description
+        boolean is_active "NOT NULL, def true"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     SOURCE_SYSTEM {
-        bigint source_system_id PK
-        string name UK "SAP/Salesforce/..."
-        string description
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+        bigint source_system_id PK "IDENTITY"
+        text name UK "NOT NULL, SAP, Salesforce..."
+        text description
+        boolean is_active "NOT NULL, def true"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     DATA_TABLE {
-        bigint data_table_id PK
-        string table_name UK "catalog.schema.table"
-        string business_name
-        bigint source_system_id FK
-        string description
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
+        bigint data_table_id PK "IDENTITY"
+        text table_name UK "NOT NULL, catalog.schema.table"
+        text business_name
+        bigint source_system_id FK "NOT NULL"
+        text description
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     DATA_FIELD {
-        bigint data_field_id PK
-        bigint data_table_id FK
-        string column_name "UK(data_table_id,column_name)"
-        string data_type
-        string description
-        int ordinal_position
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
+        bigint data_field_id PK "IDENTITY"
+        bigint data_table_id FK "NOT NULL"
+        text column_name "NOT NULL"
+        text data_type
+        text description
+        integer ordinal_position
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     COLLECTION_TABLE {
-        bigint collection_id PK_FK
-        bigint data_table_id PK_FK
-        string updated_by "email - SCIM"
-        timestamptz created_at
-        timestamptz updated_at
-    }
-    COLLECTION_OWNER {
-        bigint collection_id PK_FK
-        string owner_entra_id PK "snapshot"
-        string owner_email "snapshot"
-        timestamptz created_at
-        timestamptz updated_at
+        bigint collection_id PK, FK "ON DELETE RESTRICT"
+        bigint data_table_id PK, FK
+        text updated_by "correo"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     OWNER {
-        bigint owner_id PK
-        string owner_entra_id UK "Object ID de Entra"
-        string owner_email UK "correo en minuscula"
-        string display_name
-        timestamptz created_at
-        timestamptz updated_at
+        bigint owner_id PK "IDENTITY"
+        text owner_entra_id UK "NOT NULL, Object ID de Entra"
+        text owner_email UK "NOT NULL"
+        text display_name
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
+    }
+    COLLECTION_OWNER {
+        bigint collection_id PK, FK
+        text owner_entra_id PK "snapshot"
+        text owner_email "snapshot"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     ACCESS_REQUEST_STATUS {
-        bigint access_request_status_id PK
-        string code UK "identificador estable"
-        string name UK "etiqueta visible"
-        boolean is_closed "estado terminal"
-        string stage "OWNER/FULFILLER/NULL si cerrado"
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+        bigint access_request_status_id PK "IDENTITY"
+        text code UK "NOT NULL, identificador estable"
+        text name UK "NOT NULL, etiqueta visible"
+        boolean is_closed "NOT NULL, estado terminal"
+        text stage "OWNER / FULFILLER / NULL"
+        boolean is_active "NOT NULL, def true"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     ACCESS_REQUEST {
-        bigint access_request_id PK
-        bigint collection_id FK "solo colecciones"
-        string requester_entra_id "snapshot"
-        string requester_email "snapshot"
-        bigint usage_context_id FK
-        string justification "obligatoria"
-        string comment
-        boolean is_service_account
-        string service_account_name
-        bigint access_request_status_id FK
-        string approver_entra_id "snapshot"
-        string approver_email "snapshot"
-        string approver_comment
+        bigint access_request_id PK "IDENTITY"
+        bigint collection_id FK "NOT NULL"
+        text requester_entra_id "snapshot"
+        text requester_email "snapshot"
+        bigint usage_context_id FK "NOT NULL"
+        text justification "NOT NULL"
+        text comment
+        boolean is_service_account "NOT NULL, def false"
+        text service_account_name
+        bigint access_request_status_id FK "NOT NULL"
+        text approver_entra_id "snapshot"
+        text approver_email "snapshot"
+        text approver_comment
         timestamptz approved_at
-        string fulfiller_entra_id "snapshot"
-        string fulfiller_email "snapshot"
-        string fulfiller_comment
+        text fulfiller_entra_id "snapshot"
+        text fulfiller_email "snapshot"
+        text fulfiller_comment
         timestamptz fulfilled_at
-        timestamptz created_at
-        timestamptz updated_at
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
     }
     AUDIT_LOG {
-        bigint audit_log_id PK
-        string table_name
-        string record_id
-        string action "INSERT/UPDATE/DELETE"
-        string changed_by_entra_id "snapshot"
-        string changed_by_email "snapshot"
-        timestamptz changed_at
-        json old_values
-        json new_values
+        bigint audit_log_id PK "IDENTITY"
+        text table_name "NOT NULL"
+        text record_id "NOT NULL, id o 'a:b' si la PK es compuesta"
+        text action "NOT NULL, INSERT / UPDATE / DELETE"
+        text changed_by_entra_id "snapshot"
+        text changed_by_email "snapshot"
+        timestamptz changed_at "NOT NULL, def now()"
+        jsonb old_values
+        jsonb new_values
     }
+    APP_USER {
+        text entra_id PK "Object ID de Entra"
+        text display_name "NOT NULL"
+        text email "NOT NULL"
+        boolean is_account_enabled
+        text department
+        text job_title
+        text country
+    }
+    APP_GROUP {
+        text group_key PK "nombre del grupo en minúsculas"
+        text group_name "NOT NULL, displayName original"
+        boolean is_bootstrap_admin "NOT NULL, def false"
+        timestamptz created_at "NOT NULL, def now()"
+        timestamptz updated_at "NOT NULL, def now()"
+    }
+    APP_GROUP_PERMISSION {
+        text group_key PK, FK "ON DELETE CASCADE"
+        text permission PK "ej. collection:read"
+        timestamptz created_at "NOT NULL, def now()"
+    }
+
+%% Indices, UK compuestas y CHECK (Mermaid erDiagram no los dibuja):
+%% subdomain.UK uq_subdomain_domain_name (domain_id, name)
+%% collection.IX ix_collection_subdomain (subdomain_id)
+%% data_table.IX ix_data_table_source_system (source_system_id)
+%% data_field.UK uq_data_field_table_column (data_table_id, column_name)
+%% collection_table.PK pk_collection_table (collection_id, data_table_id)
+%% collection_table.IX ix_collection_table_data_table (data_table_id)
+%% collection_owner.PK pk_collection_owner (collection_id, owner_entra_id)
+%% collection_owner.IX ix_collection_owner_entra_id (owner_entra_id)
+%% collection_owner.IX ix_collection_owner_email (lower(owner_email))
+%% access_request_status.CK ck_ars_stage_matches_closed: cerrado sin stage, abierto con stage
+%% access_request_status.CK ck_ars_stage_valores: stage IN ('OWNER','FULFILLER')
+%% access_request.IX ix_access_request_requester_created (lower(requester_email), created_at)
+%% access_request.IX ix_access_request_collection_status (collection_id, access_request_status_id)
+%% access_request.IX ix_access_request_status_created (access_request_status_id, created_at)
+%% audit_log.CK ck_audit_log_action: action IN ('INSERT','UPDATE','DELETE')
+%% app_user.CK ck_app_user_entra_id_not_blank: trim(entra_id) no vacío
+%% audit_log.record_id -> cualquier tabla auditada (logica, sin FK)

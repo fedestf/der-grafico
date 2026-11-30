@@ -1,109 +1,95 @@
 -- =====================================================================
--- Auditoría genérica (una sola tabla) para el catálogo de datos
--- Destino: tasa_dev_trusted.fedel_sandbox
--- Tablas auditadas: domain, subdomain, collection, collection_owner, collection_table
+-- Auditoría del Data Hub: tabla única audit_log
+-- Base: Lakebase (Postgres 17) · esquema app_data_hub
+--
+-- REFERENCIA. La tabla la crea la migración Alembic
+-- alembic/versions/0001_initial_schema.py (repo databricks-apps-data-hub).
+-- No ejecutes este DDL en lugar de la migración.
 -- =====================================================================
 
-CREATE TABLE IF NOT EXISTS tasa_dev_trusted.fedel_sandbox.audit_log (
-  audit_id             BIGINT    GENERATED ALWAYS AS IDENTITY,  -- PK única (clave real)
-  table_name           STRING    NOT NULL,   -- qué tabla cambió
-  record_pk            STRING    NOT NULL,   -- JSON con la PK (simple o compuesta)
-  action               STRING    NOT NULL,   -- INSERT / UPDATE / DELETE
-  changed_at           TIMESTAMP NOT NULL,   -- cuándo ocurrió
-  changed_by_entra_id  STRING    NOT NULL,   -- actor (snapshot SCIM)
-  changed_by_email     STRING,               -- actor legible (snapshot)
-  old_values           STRING,               -- JSON estado anterior (NULL en INSERT)
-  new_values           STRING                -- JSON estado nuevo    (NULL en DELETE)
-)
-USING DELTA
-TBLPROPERTIES (
-  delta.appendOnly = true,                    -- impide UPDATE/DELETE: log append-only
-  delta.enableChangeDataFeed = false
+CREATE TABLE IF NOT EXISTS app_data_hub.audit_log (
+  audit_log_id         BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  table_name           TEXT        NOT NULL,                -- tabla que cambió
+  record_id            TEXT        NOT NULL,                -- '<id>' o '<a>:<b>' si la PK es compuesta
+  action               TEXT        NOT NULL,                -- INSERT / UPDATE / DELETE
+  changed_by_entra_id  TEXT,                                -- actor (snapshot)
+  changed_by_email     TEXT,                                -- actor legible (snapshot)
+  changed_at           TIMESTAMPTZ NOT NULL DEFAULT now(),  -- cuándo ocurrió
+  old_values           JSONB,                               -- estado anterior (NULL en INSERT)
+  new_values           JSONB,                               -- estado nuevo    (NULL en DELETE)
+  CONSTRAINT ck_audit_log_action CHECK (action IN ('INSERT','UPDATE','DELETE'))
 );
 
--- Restricciones informativas (en Delta NO se fuerzan, documentan intención):
---   - action solo puede ser INSERT/UPDATE/DELETE
---   - table_name solo puede ser una de las 5 tablas auditadas
-ALTER TABLE tasa_dev_trusted.fedel_sandbox.audit_log
-  ADD CONSTRAINT chk_action CHECK (action IN ('INSERT','UPDATE','DELETE'));
-
-ALTER TABLE tasa_dev_trusted.fedel_sandbox.audit_log
-  ADD CONSTRAINT chk_table CHECK (table_name IN
-    ('domain','subdomain','collection','collection_owner','collection_table'));
-
+-- Append-only por convención: la app solo hace INSERT. La base no lo fuerza.
+-- table_name no tiene CHECK: hoy la app audita domain, subdomain, collection,
+-- collection_owner, collection_table, source_system, usage_context,
+-- usage_condition, data_table y data_field.
 
 -- =====================================================================
--- EJEMPLOS DE ESCRITURA (en la misma transacción que la op. de negocio)
+-- EJEMPLOS DE ESCRITURA (lo que hace AuditLogRepository.add, en la misma
+-- transacción que la operación de negocio)
 -- =====================================================================
 
--- 1) PK simple: UPDATE de una collection
-INSERT INTO tasa_dev_trusted.fedel_sandbox.audit_log
-  (table_name, record_pk, action, changed_at, changed_by_entra_id, changed_by_email, old_values, new_values)
+-- 1) PK simple: UPDATE de una colección (solo los campos que cambiaron)
+INSERT INTO app_data_hub.audit_log
+  (table_name, record_id, action, changed_by_entra_id, changed_by_email, old_values, new_values)
 VALUES (
-  'collection',
-  to_json(named_struct('collection_id', 4217)),
-  'UPDATE',
-  current_timestamp(),
-  'admin-99-entra', 'admin@empresa.com',
-  to_json(named_struct('status','inactive','is_published',false)),  -- antes
-  to_json(named_struct('status','active','is_published',true))       -- después
+  'collection', '4217', 'UPDATE',
+  '00000000-0000-0000-0000-000000000099', 'admin@empresa.com',
+  '{"is_published": false}'::jsonb,
+  '{"is_published": true}'::jsonb
 );
 
--- 2) PK compuesta: INSERT en collection_owner
-INSERT INTO tasa_dev_trusted.fedel_sandbox.audit_log
-  (table_name, record_pk, action, changed_at, changed_by_entra_id, changed_by_email, old_values, new_values)
+-- 2) PK compuesta: alta de un owner de colección
+INSERT INTO app_data_hub.audit_log
+  (table_name, record_id, action, changed_by_entra_id, changed_by_email, old_values, new_values)
 VALUES (
-  'collection_owner',
-  to_json(named_struct('collection_id', 4217, 'owner_entra_id', 'a1b2-entra')),
-  'INSERT',
-  current_timestamp(),
-  'admin-99-entra', 'admin@empresa.com',
-  NULL,                                                              -- INSERT: sin old
-  to_json(named_struct('collection_id',4217,'owner_entra_id','a1b2-entra','owner_email','juan.perez@empresa.com'))
+  'collection_owner', '4217:a1b2c3d4-0000-0000-0000-000000000001', 'INSERT',
+  '00000000-0000-0000-0000-000000000099', 'admin@empresa.com',
+  NULL,
+  '{"collection_id": 4217, "owner_entra_id": "a1b2c3d4-0000-0000-0000-000000000001", "owner_email": "juan.perez@empresa.com"}'::jsonb
 );
 
--- 3) PK compuesta: DELETE en collection_table
-INSERT INTO tasa_dev_trusted.fedel_sandbox.audit_log
-  (table_name, record_pk, action, changed_at, changed_by_entra_id, changed_by_email, old_values, new_values)
+-- 3) PK compuesta: baja de un vínculo colección-tabla
+INSERT INTO app_data_hub.audit_log
+  (table_name, record_id, action, changed_by_entra_id, changed_by_email, old_values, new_values)
 VALUES (
-  'collection_table',
-  to_json(named_struct('collection_id', 4217, 'data_table_id', 88)),
-  'DELETE',
-  current_timestamp(),
-  'admin-99-entra', 'admin@empresa.com',
-  to_json(named_struct('collection_id',4217,'data_table_id',88)),    -- último estado
-  NULL                                                               -- DELETE: sin new
+  'collection_table', '4217:88', 'DELETE',
+  '00000000-0000-0000-0000-000000000099', 'admin@empresa.com',
+  '{"collection_id": 4217, "data_table_id": 88, "table_name": "catalogo.esquema.tabla"}'::jsonb,
+  NULL
 );
-
 
 -- =====================================================================
 -- EJEMPLOS DE CONSULTA
 -- =====================================================================
 
--- Historial completo de una collection (PK simple)
-SELECT audit_id, action, changed_at, changed_by_email, old_values, new_values
-FROM tasa_dev_trusted.fedel_sandbox.audit_log
+-- Historial completo de una colección (PK simple)
+SELECT audit_log_id, action, changed_at, changed_by_email, old_values, new_values
+FROM app_data_hub.audit_log
 WHERE table_name = 'collection'
-  AND record_pk:collection_id = 4217        -- acceso a campo JSON, sin parsear strings
+  AND record_id = '4217'
 ORDER BY changed_at;
 
--- Historial de un owner puntual (PK compuesta)
-SELECT action, changed_at, changed_by_email
-FROM tasa_dev_trusted.fedel_sandbox.audit_log
+-- Altas y bajas de owners de una colección (PK compuesta)
+SELECT split_part(record_id, ':', 2) AS owner_entra_id, action, changed_at, changed_by_email
+FROM app_data_hub.audit_log
 WHERE table_name = 'collection_owner'
-  AND record_pk:collection_id  = 4217
-  AND record_pk:owner_entra_id = 'a1b2-entra'
+  AND record_id LIKE '4217:%'
 ORDER BY changed_at;
 
--- Todos los owners auditados de una collection (filtra por un solo campo del JSON)
-SELECT record_pk:owner_entra_id AS owner, action, changed_at
-FROM tasa_dev_trusted.fedel_sandbox.audit_log
-WHERE table_name = 'collection_owner'
-  AND record_pk:collection_id = 4217
+-- Cuándo se publicó o despublicó una colección (campo dentro del JSONB)
+SELECT changed_at, changed_by_email,
+       old_values ->> 'is_published' AS antes,
+       new_values ->> 'is_published' AS despues
+FROM app_data_hub.audit_log
+WHERE table_name = 'collection'
+  AND record_id = '4217'
+  AND new_values ? 'is_published'
 ORDER BY changed_at;
 
--- Quién hizo cambios en las últimas 24 h, sobre cualquiera de las 5 tablas
-SELECT table_name, action, record_pk, changed_by_email, changed_at
-FROM tasa_dev_trusted.fedel_sandbox.audit_log
-WHERE changed_at >= current_timestamp() - INTERVAL 24 HOURS
+-- Quién hizo cambios en las últimas 24 h, sobre cualquier tabla
+SELECT table_name, action, record_id, changed_by_email, changed_at
+FROM app_data_hub.audit_log
+WHERE changed_at >= now() - interval '24 hours'
 ORDER BY changed_at DESC;

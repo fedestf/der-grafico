@@ -1,213 +1,277 @@
 digraph DER {
-  graph [rankdir=TB, splines=spline, nodesep=0.7, ranksep=1.0, bgcolor="white",
-         fontname="Helvetica",
-         label="DER — Catálogo de datos (tasa_dev_trusted.fedel_sandbox)\n13 tablas · Grupos Databricks en vivo (sin app_user/role/owner_type)\nIdentidad del actor por snapshot (entra_id + email)\ncreated_at/updated_at en todas (audit_log usa changed_at, append-only)",
+  graph [rankdir=TB, splines=spline, nodesep=0.6, ranksep=0.9, bgcolor="white", fontname="Helvetica",
+         label="DER · Data Hub · Lakebase (Postgres 17) · esquema app_data_hub\n17 tablas · fuente de verdad: alembic/versions/0001_initial_schema.py (repo databricks-apps-data-hub)\nActor por snapshot (entra_id + email) · app_user sincronizada desde Entra · autorización por grupos en app_group / app_group_permission",
          labelloc="t", fontsize=18];
   node  [shape=plaintext, fontname="Helvetica", fontsize=11];
   edge  [fontname="Helvetica", fontsize=10, color="#2b5f8a", arrowsize=0.8];
 
-  /* ===== Nota: grupos externos (no son tablas) ===== */
-  grupos [shape=note, fillcolor="#fff8e1", style="filled", fontsize=11, label=
-"Grupos Databricks (EXTERNOS, via SCIM en vivo):\n  admin · user · owner · cumplimentador\nNo son tablas: la app los consulta al ofrecer\ncandidatos y al validar cada accion."];
+  nota_authz [shape=note, style=filled, fillcolor="#e0f2f1", fontsize=11, label="Autorización por grupos (en base):\l· La app lee los grupos del token del usuario (current_user.me()).\l· group_key = nombre del grupo en minúsculas; cada grupo tiene sus\l  permisos en app_group_permission.\l· Seed (0001): TLAC-DATAMARKET-ADMIN (bootstrap admin, permisos completos:\l  authz:manage, domains:*, collection:*, audit:read);\l  TLAC-ALLUSERS-DATABRICKS y TLAC-ALLUSERS-TDB DATABRICKS\l  (domains:read, collection:read).\l· Al arrancar, la app asegura admins y TLAC-DATAMARKET-ADMIN\l  como bootstrap admin con authz:manage.\l· app_user lo sincroniza desde Entra un Job (solo lectura para la app).\l"];
+  nota_estados [shape=note, style=filled, fillcolor="#f3eefb", fontsize=11, label="Seed de access_request_status (code · is_closed · stage):\l· PENDING_OWNER_APPROVAL · false · OWNER\l· PENDING_FULFILLMENT · false · FULFILLER\l· REJECTED_BY_OWNER · true · NULL\l· REJECTED_BY_FULFILLER · true · NULL\l· CANCELLED_BY_USER · true · NULL\l· FULFILLED · true · NULL\l(name = code con espacios en lugar de _)\l"];
+  nota_audit [shape=note, style=filled, fillcolor="#fff8e1", fontsize=11, label="audit_log.record_id apunta a cualquier tabla auditada\l(lógica, sin FK). Se auditan: domain, subdomain, collection,\lcollection_owner, collection_table, source_system, usage_context,\lusage_condition, data_table y data_field.\lNo se auditan las solicitudes de acceso ni la autorización.\lupdated_by guarda el correo de quien hizo el último cambio.\l"];
+  leyenda [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
+      <tr><td colspan="2"><b>Referencias</b></td></tr>
+      <tr><td bgcolor="#2e7d32" width="24"> </td><td bgcolor="white" align="left">Jerarquía</td></tr>
+      <tr><td bgcolor="#5a3a8a" width="24"> </td><td bgcolor="white" align="left">Catálogos</td></tr>
+      <tr><td bgcolor="#8a5a1f" width="24"> </td><td bgcolor="white" align="left">Activos de datos</td></tr>
+      <tr><td bgcolor="#b26a00" width="24"> </td><td bgcolor="#fff6e6" align="left">Puente N:M</td></tr>
+      <tr><td bgcolor="#2b5f8a" width="24"> </td><td bgcolor="#eef4fb" align="left">Owners</td></tr>
+      <tr><td bgcolor="#5a3a8a" width="24"> </td><td bgcolor="#f3eefb" align="left">Solicitudes de acceso</td></tr>
+      <tr><td bgcolor="#00695c" width="24"> </td><td bgcolor="#e0f2f1" align="left">Usuarios y autorización</td></tr>
+      <tr><td bgcolor="#555555" width="24"> </td><td bgcolor="#eeeeee" align="left">Auditoría</td></tr>
+      <tr><td colspan="2" align="left"><font point-size="10">PK clave primaria (negrita) · FK clave foránea (cursiva) · UK único</font></td></tr>
+      <tr><td colspan="2" align="left"><font point-size="10">NN = NOT NULL · def = valor por defecto · IDENTITY = GENERATED ALWAYS</font></td></tr>
+      <tr><td colspan="2" align="left"><font point-size="10">FK sin ON DELETE explícito = NO ACTION</font></td></tr>
+      <tr><td colspan="2" align="left"><font point-size="10">IX índice · CK restricción CHECK (filas grises al pie)</font></td></tr>
+      <tr><td colspan="2" align="left"><font point-size="10">línea sólida = FK real · línea punteada = relación lógica, sin FK</font></td></tr>
+    </table>>];
 
-  /* ===== Jerarquia ===== */
+  /* ===== Jerarquía ===== */
   domain [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#2e7d32" colspan="2"><font color="white"><b>DOMAIN</b></font></td></tr>
-      <tr><td align="left"><b>domain_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left"><b>domain_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN UK</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
     </table>>];
-
   subdomain [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#2e7d32" colspan="2"><font color="white"><b>SUBDOMAIN</b></font></td></tr>
-      <tr><td align="left"><b>subdomain_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left"><i>domain_id</i></td><td align="left">BIGINT FK: domain</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK(domain_id,name)</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left"><b>subdomain_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left"><i>domain_id</i></td><td align="left">BIGINT NN FK: domain (RESTRICT)</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">UK</font></td><td align="left"><font point-size="9" color="#555555">uq_subdomain_domain_name (domain_id, name)</font></td></tr>
     </table>>];
-
   collection [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#2e7d32" colspan="2"><font color="white"><b>COLLECTION</b></font></td></tr>
-      <tr><td align="left"><b>collection_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left"><i>subdomain_id</i></td><td align="left">BIGINT FK: subdomain</td></tr>
-      <tr><td align="left">code</td><td align="left">STRING UK (DCL-33)</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING</td></tr>
+      <tr><td align="left"><b>collection_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left"><i>subdomain_id</i></td><td align="left">BIGINT NN FK: subdomain (RESTRICT)</td></tr>
+      <tr><td align="left">code</td><td align="left">TEXT NN UK · ej. DCL-33</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN</td></tr>
       <tr><td align="left"><i>usage_condition_id</i></td><td align="left">BIGINT FK: usage_condition</td></tr>
       <tr><td align="left"><i>usage_context_id</i></td><td align="left">BIGINT FK: usage_context</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">is_published</td><td align="left">BOOLEAN (publicada/no)</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">is_published</td><td align="left">BOOLEAN NN def false</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_collection_subdomain (subdomain_id)</font></td></tr>
     </table>>];
-
-  /* ===== Catalogos ===== */
+  /* ===== Catálogos ===== */
   usage_context [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#5a3a8a" colspan="2"><font color="white"><b>USAGE_CONTEXT</b></font></td></tr>
-      <tr><td align="left"><b>usage_context_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td align="left"><b>usage_context_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN UK</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
     </table>>];
-
   usage_condition [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#5a3a8a" colspan="2"><font color="white"><b>USAGE_CONDITION</b></font></td></tr>
-      <tr><td align="left"><b>usage_condition_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td align="left"><b>usage_condition_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN UK</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
     </table>>];
-
+  /* ===== Activos de datos ===== */
   source_system [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#8a5a1f" colspan="2"><font color="white"><b>SOURCE_SYSTEM</b></font></td></tr>
-      <tr><td align="left"><b>source_system_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td align="left"><b>source_system_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN UK · SAP, Salesforce...</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
     </table>>];
-
-  /* ===== Activos ===== */
   data_table [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#8a5a1f" colspan="2"><font color="white"><b>DATA_TABLE</b></font></td></tr>
-      <tr><td align="left"><b>data_table_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">table_name</td><td align="left">STRING UK (catalog.schema.table)</td></tr>
-      <tr><td align="left">business_name</td><td align="left">STRING</td></tr>
-      <tr><td align="left"><i>source_system_id</i></td><td align="left">BIGINT FK: source_system</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left"><b>data_table_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">table_name</td><td align="left">TEXT NN UK · catalog.schema.table</td></tr>
+      <tr><td align="left">business_name</td><td align="left">TEXT</td></tr>
+      <tr><td align="left"><i>source_system_id</i></td><td align="left">BIGINT NN FK: source_system</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_data_table_source_system (source_system_id)</font></td></tr>
     </table>>];
-
   data_field [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="white">
       <tr><td bgcolor="#8a5a1f" colspan="2"><font color="white"><b>DATA_FIELD</b></font></td></tr>
-      <tr><td align="left"><b>data_field_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left"><i>data_table_id</i></td><td align="left">BIGINT FK: data_table</td></tr>
-      <tr><td align="left">column_name</td><td align="left">STRING UK(data_table_id,column_name)</td></tr>
-      <tr><td align="left">data_type</td><td align="left">STRING</td></tr>
-      <tr><td align="left">description</td><td align="left">STRING</td></tr>
-      <tr><td align="left">ordinal_position</td><td align="left">INT</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left"><b>data_field_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left"><i>data_table_id</i></td><td align="left">BIGINT NN FK: data_table</td></tr>
+      <tr><td align="left">column_name</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">data_type</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">description</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">ordinal_position</td><td align="left">INTEGER</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">UK</font></td><td align="left"><font point-size="9" color="#555555">uq_data_field_table_column (data_table_id, column_name)</font></td></tr>
     </table>>];
-
+  /* ===== Puente N:M ===== */
   collection_table [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#fff6e6">
       <tr><td bgcolor="#b26a00" colspan="2"><font color="white"><b>COLLECTION_TABLE</b> (puente N:M)</font></td></tr>
-      <tr><td align="left"><b><i>collection_id</i></b></td><td align="left">BIGINT PK, FK: collection</td></tr>
-      <tr><td align="left"><b><i>data_table_id</i></b></td><td align="left">BIGINT PK, FK: data_table</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_by</td><td align="left">STRING (email)</td></tr>
+      <tr><td align="left"><i><b>collection_id</b></i></td><td align="left">BIGINT PK FK: collection (RESTRICT)</td></tr>
+      <tr><td align="left"><i><b>data_table_id</b></i></td><td align="left">BIGINT PK FK: data_table</td></tr>
+      <tr><td align="left">updated_by</td><td align="left">TEXT · correo</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">PK</font></td><td align="left"><font point-size="9" color="#555555">pk_collection_table (collection_id, data_table_id)</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_collection_table_data_table (data_table_id)</font></td></tr>
     </table>>];
-
-  /* ===== Ownership por SNAPSHOT (sin app_user) ===== */
+  /* ===== Owners ===== */
+  owner [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#eef4fb">
+      <tr><td bgcolor="#2b5f8a" colspan="2"><font color="white"><b>OWNER</b> (catálogo de owners)</font></td></tr>
+      <tr><td align="left"><b>owner_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">owner_entra_id</td><td align="left">TEXT NN UK · Object ID de Entra</td></tr>
+      <tr><td align="left">owner_email</td><td align="left">TEXT NN UK</td></tr>
+      <tr><td align="left">display_name</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+    </table>>];
   collection_owner [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#eef4fb">
-      <tr><td bgcolor="#2b5f8a" colspan="2"><font color="white"><b>COLLECTION_OWNER</b> (owners planos)</font></td></tr>
-      <tr><td align="left"><b><i>collection_id</i></b></td><td align="left">BIGINT PK, FK: collection</td></tr>
-      <tr><td align="left"><b>owner_entra_id</b></td><td align="left">STRING PK (identidad snapshot)</td></tr>
-      <tr><td align="left">owner_email</td><td align="left">STRING (snapshot legible)</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td bgcolor="#2b5f8a" colspan="2"><font color="white"><b>COLLECTION_OWNER</b> (owners por colección)</font></td></tr>
+      <tr><td align="left"><i><b>collection_id</b></i></td><td align="left">BIGINT PK FK: collection</td></tr>
+      <tr><td align="left"><b>owner_entra_id</b></td><td align="left">TEXT PK · snapshot</td></tr>
+      <tr><td align="left">owner_email</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">PK</font></td><td align="left"><font point-size="9" color="#555555">pk_collection_owner (collection_id, owner_entra_id)</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_collection_owner_entra_id (owner_entra_id)</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_collection_owner_email (lower(owner_email))</font></td></tr>
     </table>>];
-
+  /* ===== Solicitudes de acceso ===== */
   access_request_status [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#f3eefb">
       <tr><td bgcolor="#5a3a8a" colspan="2"><font color="white"><b>ACCESS_REQUEST_STATUS</b></font></td></tr>
-      <tr><td align="left"><b>access_request_status_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">name</td><td align="left">STRING UK</td></tr>
-      <tr><td align="left">is_active</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td align="left"><b>access_request_status_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">code</td><td align="left">TEXT NN UK · identificador estable</td></tr>
+      <tr><td align="left">name</td><td align="left">TEXT NN UK · etiqueta visible</td></tr>
+      <tr><td align="left">is_closed</td><td align="left">BOOLEAN NN · estado terminal</td></tr>
+      <tr><td align="left">stage</td><td align="left">TEXT · OWNER / FULFILLER / NULL</td></tr>
+      <tr><td align="left">is_active</td><td align="left">BOOLEAN NN def true</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">CK</font></td><td align="left"><font point-size="9" color="#555555">ck_ars_stage_matches_closed: cerrado sin stage, abierto con stage</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">CK</font></td><td align="left"><font point-size="9" color="#555555">ck_ars_stage_valores: stage IN ('OWNER','FULFILLER')</font></td></tr>
     </table>>];
-
   access_request [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#f3eefb">
       <tr><td bgcolor="#5a3a8a" colspan="2"><font color="white"><b>ACCESS_REQUEST</b></font></td></tr>
-      <tr><td align="left"><b>access_request_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left"><i>collection_id</i></td><td align="left">BIGINT FK: collection</td></tr>
-      <tr><td align="left">requester_entra_id</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">requester_email</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left"><i>usage_context_id</i></td><td align="left">BIGINT FK: usage_context</td></tr>
-      <tr><td align="left">justification</td><td align="left">STRING NOT NULL</td></tr>
-      <tr><td align="left">comment</td><td align="left">STRING</td></tr>
-      <tr><td align="left">is_service_account</td><td align="left">BOOLEAN</td></tr>
-      <tr><td align="left">service_account_name</td><td align="left">STRING</td></tr>
-      <tr><td align="left"><i>access_request_status_id</i></td><td align="left">BIGINT FK: access_request_status</td></tr>
-      <tr><td align="left">approver_entra_id</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">approver_email</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">approver_comment</td><td align="left">STRING</td></tr>
-      <tr><td align="left">approved_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">fulfiller_entra_id</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">fulfiller_email</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">fulfiller_comment</td><td align="left">STRING</td></tr>
-      <tr><td align="left">fulfilled_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">created_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">updated_at</td><td align="left">TIMESTAMP</td></tr>
+      <tr><td align="left"><b>access_request_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left"><i>collection_id</i></td><td align="left">BIGINT NN FK: collection</td></tr>
+      <tr><td align="left">requester_entra_id</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">requester_email</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left"><i>usage_context_id</i></td><td align="left">BIGINT NN FK: usage_context</td></tr>
+      <tr><td align="left">justification</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">comment</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">is_service_account</td><td align="left">BOOLEAN NN def false</td></tr>
+      <tr><td align="left">service_account_name</td><td align="left">TEXT</td></tr>
+      <tr><td align="left"><i>access_request_status_id</i></td><td align="left">BIGINT NN FK: access_request_status</td></tr>
+      <tr><td align="left">approver_entra_id</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">approver_email</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">approver_comment</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">approved_at</td><td align="left">TIMESTAMPTZ</td></tr>
+      <tr><td align="left">fulfiller_entra_id</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">fulfiller_email</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">fulfiller_comment</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">fulfilled_at</td><td align="left">TIMESTAMPTZ</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_access_request_requester_created (lower(requester_email), created_at)</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_access_request_collection_status (collection_id, access_request_status_id)</font></td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">IX</font></td><td align="left"><font point-size="9" color="#555555">ix_access_request_status_created (access_request_status_id, created_at)</font></td></tr>
     </table>>];
-
+  /* ===== Auditoría ===== */
   audit_log [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#eeeeee">
       <tr><td bgcolor="#555555" colspan="2"><font color="white"><b>AUDIT_LOG</b> (append-only)</font></td></tr>
-      <tr><td align="left"><b>audit_log_id</b></td><td align="left">BIGINT PK</td></tr>
-      <tr><td align="left">table_name</td><td align="left">STRING</td></tr>
-      <tr><td align="left">record_id</td><td align="left">STRING</td></tr>
-      <tr><td align="left">action</td><td align="left">INSERT/UPDATE/DELETE</td></tr>
-      <tr><td align="left">changed_by_entra_id</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">changed_by_email</td><td align="left">STRING (snapshot)</td></tr>
-      <tr><td align="left">changed_at</td><td align="left">TIMESTAMP</td></tr>
-      <tr><td align="left">old_values</td><td align="left">JSON</td></tr>
-      <tr><td align="left">new_values</td><td align="left">JSON</td></tr>
+      <tr><td align="left"><b>audit_log_id</b></td><td align="left">BIGINT IDENTITY PK</td></tr>
+      <tr><td align="left">table_name</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">record_id</td><td align="left">TEXT NN · id o 'a:b' si la PK es compuesta</td></tr>
+      <tr><td align="left">action</td><td align="left">TEXT NN · INSERT / UPDATE / DELETE</td></tr>
+      <tr><td align="left">changed_by_entra_id</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">changed_by_email</td><td align="left">TEXT · snapshot</td></tr>
+      <tr><td align="left">changed_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">old_values</td><td align="left">JSONB</td></tr>
+      <tr><td align="left">new_values</td><td align="left">JSONB</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">CK</font></td><td align="left"><font point-size="9" color="#555555">ck_audit_log_action: action IN ('INSERT','UPDATE','DELETE')</font></td></tr>
+    </table>>];
+  /* ===== Usuarios y autorización ===== */
+  app_user [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e0f2f1">
+      <tr><td bgcolor="#00695c" colspan="2"><font color="white"><b>APP_USER</b> (directorio Entra, lo carga un Job)</font></td></tr>
+      <tr><td align="left"><b>entra_id</b></td><td align="left">TEXT PK · Object ID de Entra</td></tr>
+      <tr><td align="left">display_name</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">email</td><td align="left">TEXT NN</td></tr>
+      <tr><td align="left">is_account_enabled</td><td align="left">BOOLEAN</td></tr>
+      <tr><td align="left">department</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">job_title</td><td align="left">TEXT</td></tr>
+      <tr><td align="left">country</td><td align="left">TEXT</td></tr>
+      <tr><td align="left"><font point-size="9" color="#555555">CK</font></td><td align="left"><font point-size="9" color="#555555">ck_app_user_entra_id_not_blank: trim(entra_id) no vacío</font></td></tr>
+    </table>>];
+  app_group [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e0f2f1">
+      <tr><td bgcolor="#00695c" colspan="2"><font color="white"><b>APP_GROUP</b></font></td></tr>
+      <tr><td align="left"><b>group_key</b></td><td align="left">TEXT PK · nombre del grupo en minúsculas</td></tr>
+      <tr><td align="left">group_name</td><td align="left">TEXT NN · displayName original</td></tr>
+      <tr><td align="left">is_bootstrap_admin</td><td align="left">BOOLEAN NN def false</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+      <tr><td align="left">updated_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
+    </table>>];
+  app_group_permission [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e0f2f1">
+      <tr><td bgcolor="#00695c" colspan="2"><font color="white"><b>APP_GROUP_PERMISSION</b></font></td></tr>
+      <tr><td align="left"><i><b>group_key</b></i></td><td align="left">TEXT PK FK: app_group (CASCADE)</td></tr>
+      <tr><td align="left"><b>permission</b></td><td align="left">TEXT PK · ej. collection:read</td></tr>
+      <tr><td align="left">created_at</td><td align="left">TIMESTAMPTZ NN def now()</td></tr>
     </table>>];
 
-  /* ===== Relaciones ===== */
-  domain          -> subdomain         [taillabel="1", headlabel="N", label="tiene"];
-  subdomain       -> collection         [taillabel="1", headlabel="N", label="tiene"];
-  usage_context   -> collection         [taillabel="1", headlabel="N", label="contexto (coleccion)"];
-  usage_context   -> access_request     [taillabel="1", headlabel="N", label="contexto (solicitud)"];
+  /* ===== Relaciones con FK ===== */
+  domain -> subdomain [taillabel="1", headlabel="N", label="tiene\nON DELETE RESTRICT"];
+  subdomain -> collection [taillabel="1", headlabel="N", label="tiene\nON DELETE RESTRICT"];
+  usage_condition -> collection [taillabel="1", headlabel="N", label="condición de uso"];
+  usage_context -> collection [taillabel="1", headlabel="N", label="contexto (colección)"];
+  usage_context -> access_request [taillabel="1", headlabel="N", label="contexto (solicitud)"];
+  source_system -> data_table [taillabel="1", headlabel="N", label="origen de"];
+  data_table -> data_field [taillabel="1", headlabel="N", label="tiene"];
+  collection -> collection_table [taillabel="1", headlabel="N", label="agrupa\nON DELETE RESTRICT"];
+  data_table -> collection_table [taillabel="1", headlabel="N", label="pertenece a"];
+  collection -> collection_owner [taillabel="1", headlabel="N", label="es poseída por"];
+  collection -> access_request [taillabel="1", headlabel="N", label="se solicita"];
   access_request_status -> access_request [taillabel="1", headlabel="N", label="estado de"];
-  usage_condition -> collection         [taillabel="1", headlabel="N", label="condicion de uso"];
-  collection      -> collection_table   [taillabel="1", headlabel="N", label="agrupa"];
-  data_table      -> collection_table   [taillabel="1", headlabel="N", label="pertenece a"];
-  data_table      -> data_field         [taillabel="1", headlabel="N", label="tiene"];
-  source_system   -> data_table         [taillabel="1", headlabel="N", label="origen de"];
-  collection      -> collection_owner   [taillabel="1", headlabel="N", label="es poseida por"];
-  collection      -> access_request     [taillabel="1", headlabel="N", label="se solicita"];
+  app_group -> app_group_permission [taillabel="1", headlabel="N", label="otorga\nON DELETE CASCADE", color="#b71c1c", fontcolor="#b71c1c"];
 
-  grupos -> collection_owner [style=dashed, color="#b08900", label="elegibilidad\n(validada en app)"];
-  grupos -> access_request   [style=dashed, color="#b08900", label="owner/cumplimentador\n(validado en app)"];
-  grupos -> audit_log        [style=dashed, color="#b08900", label="actor de la accion\n(snapshot desde la app)"];
-
-  /* ===== updated_by: resuelto via grupos (SCIM) en tablas auditables ===== */
-  grupos -> domain           [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false, label="updated_by\n(resuelto via SCIM)"];
-  grupos -> subdomain        [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false];
-  grupos -> collection       [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false];
-  grupos -> data_table       [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false];
-  grupos -> data_field       [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false];
-  grupos -> collection_table [style=dotted, color="#9aa0a6", arrowhead=none, constraint=false];
+  /* ===== Relaciones lógicas (sin FK) ===== */
+  owner -> collection_owner [style=dashed, color="#00695c", fontcolor="#00695c", arrowhead=none, label="owner_entra_id\n(lógica, sin FK)"];
+  app_user -> collection_owner [style=dashed, color="#00695c", fontcolor="#00695c", arrowhead=none, label="entra_id = owner_entra_id\n(lógica, sin FK)"];
+  app_user -> access_request [style=dashed, color="#00695c", fontcolor="#00695c", arrowhead=none, label="requester / approver / fulfiller\n(lógica, sin FK)"];
+  app_user -> audit_log [style=dashed, color="#00695c", fontcolor="#00695c", arrowhead=none, label="changed_by_entra_id\n(lógica, sin FK)"];
+  audit_log -> nota_audit [style=dashed, color="#9aa0a6", arrowhead=vee, label="record_id\n(lógica, sin FK)"];
+  app_group -> nota_authz [style=dotted, color="#9aa0a6", arrowhead=none];
+  access_request_status -> nota_estados [style=dotted, color="#9aa0a6", arrowhead=none];
+  { rank=same; app_user; app_group; nota_authz; }
+  { rank=same; leyenda; domain; }
 }
